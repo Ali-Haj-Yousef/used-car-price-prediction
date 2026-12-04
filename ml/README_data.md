@@ -10,9 +10,9 @@
 | Dataset | Car Price Prediction Challenge |
 | URL | https://www.kaggle.com/datasets/deepcontractor/car-price-prediction-challenge |
 | Publisher / owner | Kaggle user `deepcontractor` (Deep Contractor) |
-| Date accessed | **TODO** (date the zip was downloaded) |
-| License / usage terms | **TODO**: copy the exact wording from the "License" field on the Kaggle page, or from `kaggle datasets metadata -d deepcontractor/car-price-prediction-challenge`. If no license is shown, write "No license specified" and do not assume unrestricted use. |
-| Source version | **TODO** (Kaggle dataset version number, if shown) |
+| Date accessed | On or before 2026-12-03 (the zip was first committed to the repository on that date); license re-checked on the Kaggle page on 2026-12-04 |
+| License / usage terms | CC0: Public Domain (as shown in the "License" field of the Kaggle dataset page) |
+| Source version | No version number shown on the Kaggle page; the page reports the dataset was last updated about 4 years ago. The exact snapshot is identified by the original file MD5 below. |
 
 ## 2. Snapshot details
 
@@ -60,7 +60,7 @@ MD5 matches the original file above).
 | Build command | `python ml/data/make_dataset.py --version v1` |
 | DVC hash (MD5) | `695c54f1b2f8c33fc911f3127f6255aa` |
 | Git tag | `data-v1` |
-| Git commit | **TODO** |
+| Git commit | `4e8d8ddacb1d9cb3b79a3c715d63cb3a57fc27fd` |
 
 ### v2 (cleaned release)
 
@@ -71,7 +71,7 @@ MD5 matches the original file above).
 | Build command | `python ml/data/make_dataset.py --version v2` |
 | DVC hash (MD5) | `48dfd3b3873098f75c009b95216c8478` |
 | Git tag | `data-v2` |
-| Git commit | **TODO** |
+| Git commit | `d64e2e419c130cf9d6b89576cffb6d69e34f4f32` |
 
 **Why:**
 
@@ -124,6 +124,8 @@ It also reports duplicates and prices ≤ 10, for information only.
 |---|---|---|---|---|
 | v1 | All checks pass | 313 | 3,512 | 24 |
 | v2 | All checks pass | 0 | 3,199 | 0 |
+
+**Reproduction check (2026-12-04):** a fresh `git clone` of the repository, with only the Azure credential configured, retrieved both versions with `git checkout data-v1` / `data-v2` followed by `dvc pull`, and both passed `validate_dataset.py` (v1: 19,237 rows; v2: 18,900 rows).
 
 ## 7. Reproduction
 

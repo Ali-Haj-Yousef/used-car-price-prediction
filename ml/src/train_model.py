@@ -55,13 +55,13 @@ RARE_CATEGORY_MIN_FREQUENCY = 10
 
 MODEL_NAME = "HistGradientBoostingRegressor"
 EXPERIMENT_NAME = "Used_Car_Price_Prediction"
-RUN_NAME = "HistGB_Baseline"
+RUN_NAME = "HistGB_Tuning_06"
 MODEL_ARTIFACT_PATH = "used-car-price-model"
 REGISTERED_MODEL_NAME = "used-car-price-model"
 
 MODEL_PARAMS: dict[str, Any] = {
-    "max_iter": 200,
-    "learning_rate": 0.1,
+    "max_iter": 400,
+    "learning_rate": 0.05,
     "random_state": RANDOM_STATE,
 }
 

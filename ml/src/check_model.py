@@ -39,7 +39,7 @@ from train_model import (
     evaluate,
 )
 
-DEFAULT_MODEL_URI = "models:/used-car-price-model/1"
+DEFAULT_MODEL_URI = "models:/used-car-price-model/2"
 METRIC_RTOL = 1e-6
 
 SAMPLE_CAR: dict[str, Any] = {

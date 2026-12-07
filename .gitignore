@@ -225,4 +225,4 @@ __marimo__/
 # ML model artifacts
 ml/models/*.joblib
 
-ml/results/
+ml/results

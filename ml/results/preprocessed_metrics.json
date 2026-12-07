@@ -1,0 +1,18 @@
+{
+    "model": "HistGradientBoostingRegressor",
+    "target_transform": "log1p",
+    "rows_after_cleaning": 18900,
+    "training_rows": 15120,
+    "testing_rows": 3780,
+    "mae": 5500.082902686657,
+    "rmse": 11174.480785231333,
+    "r2": 0.605516625084628,
+    "cleaning_notes": [
+        "Converted Levy to numeric; invalid values became NaN",
+        "Parsed Mileage and removed its unit",
+        "Extracted Engine volume and Turbo",
+        "Converted numeric features to float64",
+        "Removed rows with invalid or non-positive target values",
+        "Original CSV was not modified"
+    ]
+}

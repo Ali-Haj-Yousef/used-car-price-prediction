@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+mlflow
+dagshub
+pandas
+numpy
+pydantic

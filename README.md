@@ -57,3 +57,13 @@ ruff check backend ml && pytest                    # backend (Python 3.12 venv)
 cd frontend && npm test && npm run build           # frontend
 scripts/smoke_test.sh http://localhost:8000        # against a running container
 ```
+
+## Deployment workflows
+
+| Branch | Workflow | Result |
+|---|---|---|
+| PR into `dev` / `staging` / `main` | `ci.yml` | Required checks; a failing PR cannot merge |
+| merge into `staging` | `staging.yml` | Release candidate validated in a container against the champion model |
+| merge into `main` | `deploy.yml` | Image `ghcr.io/ali-haj-yousef/used-car-price-prediction:<sha>` deployed to Render and smoke-tested live |
+
+Setup and recovery steps are in [DEPLOYMENT.md](DEPLOYMENT.md).

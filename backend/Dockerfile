@@ -37,6 +37,11 @@ COPY backend/app ./app
 # FastAPI serves this folder at "/" (see FRONTEND_DIR in app/main.py).
 COPY --from=frontend /frontend/dist ./static
 
+# Commit the image is built from; reported by /model-info so a deploy can be
+# verified. Declared late so it does not invalidate the cached layers above.
+ARG GIT_SHA=unknown
+ENV APP_COMMIT=${GIT_SHA}
+
 RUN useradd --create-home --uid 1000 appuser \
     && chown -R appuser:appuser /app
 USER appuser

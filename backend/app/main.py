@@ -18,6 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field
 REGISTERED_MODEL_NAME = "used-car-price-model"
 MODEL_ALIAS = "champion"
 
+# Git commit the running image was built from (set by the Docker build).
+APP_COMMIT = os.getenv("APP_COMMIT", "unknown")
+
 TRACKING_URI = os.getenv(
     "MLFLOW_TRACKING_URI",
     "https://dagshub.com/Ali-Haj-Yousef/used-car-price-prediction.mlflow",
@@ -265,6 +268,7 @@ def model_info():
         "model_name": REGISTERED_MODEL_NAME,
         "model_alias": MODEL_ALIAS,
         "model_version": loaded_model_version,
+        "commit": APP_COMMIT,
     }
 
 

@@ -36,6 +36,7 @@ def test_model_info():
     assert response.json()["model_name"] == "used-car-price-model"
     assert response.json()["model_alias"] == "champion"
     assert response.json()["model_version"] == "2"
+    assert "commit" in response.json()
 
 
 def test_predict_valid_car():

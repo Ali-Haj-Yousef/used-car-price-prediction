@@ -1,5 +1,8 @@
 """How the service picks and loads its model at startup."""
 
+# Import the real submodule first: mlflow exposes `mlflow.pyfunc` as a lazy
+# placeholder that is swapped out on first use, which would discard a patch.
+import mlflow.pyfunc  # noqa: F401
 import pytest
 from fastapi.testclient import TestClient
 

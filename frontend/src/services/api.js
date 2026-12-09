@@ -3,9 +3,15 @@
 
 import { FIELD_NAMES } from '../lib/carForm.js';
 
-const DEFAULT_BASE_URL = 'http://localhost:8000';
+const DEV_BASE_URL = 'http://localhost:8000';
 
-export const API_BASE_URL = String(import.meta.env.VITE_API_URL || DEFAULT_BASE_URL).replace(/\/+$/, '');
+// VITE_API_URL wins when set. Otherwise the dev server talks to a local
+// backend, and a production build calls the same origin it was served from
+// (the FastAPI container serves both the UI and the API).
+const configuredBaseUrl = import.meta.env.VITE_API_URL;
+export const API_BASE_URL = String(
+  configuredBaseUrl ?? (import.meta.env.DEV ? DEV_BASE_URL : ''),
+).replace(/\/+$/, '');
 
 export const PREDICT_TIMEOUT_MS = 30_000;
 export const SLOW_RESPONSE_MS = 6_000;

@@ -1,10 +1,20 @@
 # Deployment
 
-## Backend Docker image
+## Docker image (frontend + backend in one container)
 
-The image contains the FastAPI app only. On startup it downloads the model
-tagged `champion` from the DagsHub MLflow registry, so it needs network
-access and a DagsHub token.
+`backend/Dockerfile` is a two-stage build:
+
+1. a `node:22-alpine` stage runs `npm ci && npm run build` on `frontend/`;
+2. the `python:3.13-slim` runtime copies the built UI to `/app/static`, and
+   FastAPI serves it at `/`, next to the API routes (`/health`,
+   `/model-info`, `/predict`, `/docs`).
+
+The UI and API share one origin, so no CORS or `VITE_API_URL` is needed in
+production, and the hosting platform only has to expose one port. On startup
+the app downloads the model tagged `champion` from the DagsHub MLflow
+registry, so it needs network access and a DagsHub token. The listening port
+comes from `$PORT` (default `8000`), as Render, Cloud Run and Azure Container
+Apps expect.
 
 ### 1. Create `backend/.env`
 
@@ -22,13 +32,13 @@ Run from the repository root (the Dockerfile copies `backend/...`, so the
 root must be the build context):
 
 ```bash
-docker build -f backend/Dockerfile -t used-car-backend .
+docker build -f backend/Dockerfile -t used-car-app .
 ```
 
 ### 3. Run
 
 ```bash
-docker run --rm -p 8000:8000 --env-file backend/.env --name used-car-backend used-car-backend
+docker run --rm -p 8000:8000 --env-file backend/.env --name used-car-app used-car-app
 ```
 
 or, with Docker Compose:
@@ -47,14 +57,20 @@ curl http://localhost:8000/health        # {"status":"ready"}
 curl http://localhost:8000/model-info
 ```
 
-Interactive docs: <http://localhost:8000/docs>
+Open the app: <http://localhost:8000> · API docs: <http://localhost:8000/docs>
 
-### 5. Connect the frontend
+### 5. Local development (hot reload)
 
-In `frontend/.env`:
+Run the two halves separately: the backend on `:8000` and the Vite dev server
+on `:5173`. The dev server calls `http://localhost:8000` by default (override
+with `VITE_API_URL` in `frontend/.env`), and `CORS_ORIGINS` allows it.
 
-```text
-VITE_API_URL=http://localhost:8000
+```bash
+# terminal 1 (repo root, Python venv active)
+cd backend && uvicorn app.main:app --reload --port 8000
+
+# terminal 2
+cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
 
 ## Troubleshooting

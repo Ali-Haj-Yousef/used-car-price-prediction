@@ -21,7 +21,7 @@ cp .env.example .env        # Windows PowerShell: Copy-Item .env.example .env
 VITE_API_URL=http://localhost:8000
 ```
 
-If the variable is missing, the app falls back to `http://localhost:8000`. Vite reads `.env` at startup, so restart `npm run dev` after changing it.
+If the variable is missing, `npm run dev` falls back to `http://localhost:8000`, and a production build (`npm run build`, used by the Docker image) calls the same origin it is served from, because FastAPI serves the built UI. Vite reads `.env` at startup, so restart `npm run dev` after changing it.
 
 ## Run
 
@@ -64,7 +64,7 @@ The request body uses the exact dataset field names (`"Prod. year"`, `"Gear box 
 
 Expected response: `{ predicted_price, currency, model_name, model_version }`.
 
-**CORS:** the frontend calls the API from another origin (`localhost:5173`), so FastAPI needs `CORSMiddleware` allowing that origin.
+**CORS:** in development the frontend calls the API from another origin (`localhost:5173`), so FastAPI's `CORSMiddleware` allows that origin (`CORS_ORIGINS`). In the Docker image the UI and API share one origin.
 
 ## Error handling
 

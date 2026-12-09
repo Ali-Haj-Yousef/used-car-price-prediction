@@ -1,12 +1,14 @@
 
 import os
 import re
+from pathlib import Path
 from typing import Any
 
 import mlflow
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 import dagshub
 
@@ -256,3 +258,23 @@ def predict(car: CarInput):
             status_code=500,
             detail=f"Prediction failed: {exc}",
         ) from exc
+
+
+# --------------------------------------------------
+# Web frontend
+# --------------------------------------------------
+
+# The Docker image copies the built React app here. When the folder exists the
+# UI is served from "/" on the same origin as the API; during local development
+# it does not exist and the Vite dev server serves the UI instead. The API
+# routes above are registered first, so they always take precedence.
+FRONTEND_DIR = Path(
+    os.getenv("FRONTEND_DIR", Path(__file__).resolve().parent.parent / "static")
+)
+
+if FRONTEND_DIR.is_dir():
+    app.mount(
+        "/",
+        StaticFiles(directory=FRONTEND_DIR, html=True),
+        name="frontend",
+    )

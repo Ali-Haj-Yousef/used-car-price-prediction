@@ -1,0 +1,156 @@
+# Deployment
+
+## Docker image (frontend + backend in one container)
+
+`backend/Dockerfile` is a two-stage build:
+
+1. a `node:22-alpine` stage runs `npm ci && npm run build` on `frontend/`;
+2. the `python:3.13-slim` runtime copies the built UI to `/app/static`, and
+   FastAPI serves it at `/`, next to the API routes (`/health`,
+   `/model-info`, `/predict`, `/docs`).
+
+The UI and API share one origin, so no CORS or `VITE_API_URL` is needed in
+production, and the hosting platform only has to expose one port. On startup
+the app downloads the model tagged `champion` from the DagsHub MLflow
+registry, so it needs network access and a DagsHub token. The listening port
+comes from `$PORT` (default `8000`), as Render, Cloud Run and Azure Container
+Apps expect.
+
+### 1. Create `backend/.env`
+
+```text
+DAGSHUB_USER_TOKEN=<your DagsHub personal access token>
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+```
+
+Get a token at <https://dagshub.com/user/settings/tokens>. The file is
+git-ignored; `backend/.env.example` shows the format.
+
+### 2. Build
+
+Run from the repository root (the Dockerfile copies `backend/...`, so the
+root must be the build context):
+
+```bash
+docker build -f backend/Dockerfile -t used-car-app .
+```
+
+### 3. Run
+
+```bash
+docker run --rm -p 8000:8000 --env-file backend/.env --name used-car-app used-car-app
+```
+
+or, with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+The first start takes a little while because the model is downloaded.
+Watch the logs for `Loaded used-car-price-model version N`.
+
+### 4. Check
+
+```bash
+curl http://localhost:8000/health        # {"status":"ready"}
+curl http://localhost:8000/model-info
+```
+
+Open the app: <http://localhost:8000> · API docs: <http://localhost:8000/docs>
+
+### 5. Local development (hot reload)
+
+Run the two halves separately: the backend on `:8000` and the Vite dev server
+on `:5173`. The dev server calls `http://localhost:8000` by default (override
+with `VITE_API_URL` in `frontend/.env`), and `CORS_ORIGINS` allows it.
+
+```bash
+# terminal 1 (repo root, Python venv active)
+cd backend && uvicorn app.main:app --reload --port 8000
+
+# terminal 2
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Container hangs on start, logs show a DagsHub login link | No token. Set `DAGSHUB_USER_TOKEN` in `backend/.env`. |
+| `/health` returns 503 | Model still downloading (wait) or the download failed (check logs and the token). |
+| `No module named 'sklearn'` | `scikit-learn` missing from `backend/requirements.txt`. |
+| Browser shows a CORS error | Add the frontend's origin to `CORS_ORIGINS`. |
+| `COPY backend/requirements.txt` not found | Build was started inside `backend/`. Run it from the repo root with `-f backend/Dockerfile .` |
+
+## Model source settings
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MODEL_SOURCE` | `registry` | `registry` loads the version holding the `champion` alias from MLflow. `local` loads a model folder from disk and is only for CI smoke tests. |
+| `MODEL_PATH` | | Folder of a saved MLflow model (with `MODEL_SOURCE=local`). |
+| `MODEL_VERSION` | `local` | Version string reported by `/model-info` and `/predict` in local mode. |
+
+Never set `MODEL_SOURCE=local` in staging or production: those must serve the
+approved champion from the registry.
+
+### Model dependencies
+
+`backend/requirements.txt` pins `mlflow`, `scikit-learn`, `numpy`, `pandas` and
+`scipy` to the versions the champion was logged with. A pickled scikit-learn
+pipeline only loads reliably with the same scikit-learn version, so retrain with
+these versions, and change the pins only together with a newly trained model.
+
+## Workflows and their triggers
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` | Pull request into `dev`, `staging` or `main` | Lint, backend and frontend tests, Docker build, container smoke test with a test model |
+| `staging.yml` | Push (merged PR) to `staging` | Builds the release candidate, runs it in Actions against the real registry, smoke-tests it with the champion version |
+| `deploy.yml` | Push (merged PR) to `main` | Builds and pushes `ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>`, verifies that image against the champion, deploys that tag to Render, waits until `/model-info` reports the new commit, then smoke-tests the live URL |
+
+Every image is tagged with the full commit SHA, and `/model-info` returns the
+`commit` the running image was built from, so the live service can always be
+traced back to its commit.
+
+## Production on Render (one-time setup)
+
+1. **Repository secrets and variables** (GitHub > Settings > Secrets and variables > Actions):
+   - secret `DAGSHUB_USER_TOKEN`: a DagsHub token that can read the model registry;
+   - secret `RENDER_DEPLOY_HOOK`: added in step 4;
+   - variable `PRODUCTION_URL`: added in step 4.
+2. **Publish the first image.** Merge to `main` (or run *Deploy* by hand from the
+   Actions tab). Without `RENDER_DEPLOY_HOOK` the workflow builds, verifies and pushes
+   the image, then stops with a warning.
+3. **Make the image pullable.** GitHub > your profile/organisation > Packages >
+   `used-car-price-prediction` > Package settings > Change visibility > Public.
+   (Or keep it private and give Render a registry credential with a GitHub token
+   that has `read:packages`.)
+4. **Create the Render service.** Render Dashboard > New > Web Service > Existing Image:
+   - image URL `ghcr.io/ali-haj-yousef/used-car-price-prediction:latest`;
+   - environment variable `DAGSHUB_USER_TOKEN` (the same token);
+   - Settings > Health Check Path: `/health`;
+   - copy Settings > Deploy Hook into the `RENDER_DEPLOY_HOOK` secret, and the
+     service URL (`https://<name>.onrender.com`) into the `PRODUCTION_URL` variable.
+
+   Render supplies `$PORT`; the image listens on it. The free plan sleeps after
+   inactivity, so the first request after a pause takes about a minute.
+5. **Deploy.** Re-run *Deploy* from the Actions tab. From now on every merge to `main`
+   deploys automatically.
+
+### If the app does not become ready after a change
+
+Render switches traffic only after the new instance passes the `/health` check,
+and `/health` returns 200 only once the champion model is loaded. If the new
+image or model cannot load, the deploy fails, the previous release keeps
+serving, and the *Deploy* workflow fails at "Wait until production runs this
+commit". Fix forward, or redeploy a previous image by its SHA tag from the Render
+dashboard (Manual Deploy) or with the deploy hook and `imgURL`.
+
+## Reproducing a deployment
+
+```bash
+docker pull ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>
+docker run -p 8000:8000 -e DAGSHUB_USER_TOKEN=<token> ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>
+scripts/smoke_test.sh http://localhost:8000 "$(python scripts/champion_version.py)"
+```

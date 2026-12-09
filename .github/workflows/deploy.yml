@@ -1,0 +1,115 @@
+# Production deployment: runs when changes are merged into main.
+#   1. Build the image, tagged with the commit SHA, and push it to GHCR.
+#   2. Verify that exact image locally against the real champion model.
+#   3. Tell Render to deploy that tag, wait until the live service runs this
+#      commit, and smoke-test the live URL (real prediction + model version).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, deploy and verify production
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    env:
+      DAGSHUB_USER_TOKEN: ${{ secrets.DAGSHUB_USER_TOKEN }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image names
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=${repo}:${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "IMAGE_LATEST=${repo}:latest" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}
+            ${{ env.IMAGE_LATEST }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Look up the approved champion version
+        run: |
+          if [ -z "$DAGSHUB_USER_TOKEN" ]; then
+            echo "::error::Add the DAGSHUB_USER_TOKEN repository secret."
+            exit 1
+          fi
+          pip install --quiet "mlflow-skinny==2.22.5"
+          version="$(python scripts/champion_version.py)"
+          echo "Champion version: $version"
+          echo "CHAMPION_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Verify the pushed image before deploying
+        run: |
+          docker run -d --name candidate -p 8000:8000 -e DAGSHUB_USER_TOKEN "$IMAGE"
+          bash scripts/smoke_test.sh http://localhost:8000 "$CHAMPION_VERSION" 300
+          docker rm -f candidate
+
+      - name: Deploy to Render
+        if: env.RENDER_DEPLOY_HOOK != ''
+        run: |
+          img_url="$(python -c 'import os, urllib.parse; print(urllib.parse.quote(os.environ["IMAGE"], safe=""))')"
+          curl -fsS -X POST "${RENDER_DEPLOY_HOOK}&imgURL=${img_url}" -o /dev/null -w "Render responded HTTP %{http_code}\n"
+          echo "Requested deploy of $IMAGE"
+
+      - name: Wait until production runs this commit
+        if: env.RENDER_DEPLOY_HOOK != ''
+        run: |
+          : "${PRODUCTION_URL:?Set the PRODUCTION_URL repository variable}"
+          deadline=$((SECONDS + 900))
+          until [ "$(curl -fsS --max-time 10 "${PRODUCTION_URL%/}/model-info" 2>/dev/null | jq -r '.commit')" = "$GITHUB_SHA" ]; do
+            if (( SECONDS >= deadline )); then
+              echo "::error::Production did not start serving commit $GITHUB_SHA within 15 minutes. The previous release keeps running; check the Render dashboard logs."
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "Production is serving commit $GITHUB_SHA"
+
+      - name: Smoke test the live service
+        if: env.RENDER_DEPLOY_HOOK != ''
+        run: bash scripts/smoke_test.sh "$PRODUCTION_URL" "$CHAMPION_VERSION" 300
+
+      - name: Deployment not configured yet
+        if: env.RENDER_DEPLOY_HOOK == ''
+        run: |
+          echo "::warning::Image $IMAGE was pushed and verified, but RENDER_DEPLOY_HOOK is not set, so nothing was deployed. See DEPLOYMENT.md > Production on Render."
+
+      - name: Container logs
+        if: failure()
+        run: docker logs candidate || true

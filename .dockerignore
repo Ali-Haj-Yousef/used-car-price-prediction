@@ -1,0 +1,26 @@
+# Everything the image does not need
+.git
+.github
+.dvc
+.venv
+**/__pycache__
+**/*.pyc
+data
+ml
+*.md
+pytest.ini
+
+# Secrets: settings are supplied at runtime, never baked in
+**/.env
+**/.env.*
+
+# Frontend: only the sources are needed; node_modules is reinstalled in the build
+frontend/node_modules
+frontend/dist
+frontend/coverage
+frontend/tests
+frontend/scripts
+
+# Backend tests are not part of the runtime image
+backend/tests
+backend/static

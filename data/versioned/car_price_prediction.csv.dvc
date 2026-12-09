@@ -1,0 +1,5 @@
+outs:
+- md5: 48dfd3b3873098f75c009b95216c8478
+  size: 2163419
+  hash: md5
+  path: car_price_prediction.csv

@@ -1,0 +1,70 @@
+# Release-candidate validation: runs when changes are merged into staging.
+# Builds the image and starts it against the REAL model registry (the approved
+# champion), then runs the smoke test. Nothing is deployed online.
+name: Staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate release candidate
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: used-car-app:staging-${{ github.sha }}
+      DAGSHUB_USER_TOKEN: ${{ secrets.DAGSHUB_USER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required secret
+        run: |
+          if [ -z "$DAGSHUB_USER_TOKEN" ]; then
+            echo "::error::Add the DAGSHUB_USER_TOKEN repository secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          tags: ${{ env.IMAGE }}
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Look up the approved champion version
+        run: |
+          pip install --quiet "mlflow-skinny==2.22.5"
+          version="$(python scripts/champion_version.py)"
+          echo "Champion version: $version"
+          echo "CHAMPION_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Start container with the champion model
+        run: |
+          docker run -d --name app -p 8000:8000 \
+            -e DAGSHUB_USER_TOKEN \
+            "$IMAGE"
+
+      - name: Smoke test
+        run: bash scripts/smoke_test.sh http://localhost:8000 "$CHAMPION_VERSION" 300
+
+      - name: Container logs
+        if: always()
+        run: docker logs app || true

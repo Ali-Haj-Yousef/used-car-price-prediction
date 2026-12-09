@@ -100,3 +100,57 @@ approved champion from the registry.
 `scipy` to the versions the champion was logged with. A pickled scikit-learn
 pipeline only loads reliably with the same scikit-learn version, so retrain with
 these versions, and change the pins only together with a newly trained model.
+
+## Workflows and their triggers
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` | Pull request into `dev`, `staging` or `main` | Lint, backend and frontend tests, Docker build, container smoke test with a test model |
+| `staging.yml` | Push (merged PR) to `staging` | Builds the release candidate, runs it in Actions against the real registry, smoke-tests it with the champion version |
+| `deploy.yml` | Push (merged PR) to `main` | Builds and pushes `ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>`, verifies that image against the champion, deploys that tag to Render, waits until `/model-info` reports the new commit, then smoke-tests the live URL |
+
+Every image is tagged with the full commit SHA, and `/model-info` returns the
+`commit` the running image was built from, so the live service can always be
+traced back to its commit.
+
+## Production on Render (one-time setup)
+
+1. **Repository secrets and variables** (GitHub > Settings > Secrets and variables > Actions):
+   - secret `DAGSHUB_USER_TOKEN`: a DagsHub token that can read the model registry;
+   - secret `RENDER_DEPLOY_HOOK`: added in step 4;
+   - variable `PRODUCTION_URL`: added in step 4.
+2. **Publish the first image.** Merge to `main` (or run *Deploy* by hand from the
+   Actions tab). Without `RENDER_DEPLOY_HOOK` the workflow builds, verifies and pushes
+   the image, then stops with a warning.
+3. **Make the image pullable.** GitHub > your profile/organisation > Packages >
+   `used-car-price-prediction` > Package settings > Change visibility > Public.
+   (Or keep it private and give Render a registry credential with a GitHub token
+   that has `read:packages`.)
+4. **Create the Render service.** Render Dashboard > New > Web Service > Existing Image:
+   - image URL `ghcr.io/ali-haj-yousef/used-car-price-prediction:latest`;
+   - environment variable `DAGSHUB_USER_TOKEN` (the same token);
+   - Settings > Health Check Path: `/health`;
+   - copy Settings > Deploy Hook into the `RENDER_DEPLOY_HOOK` secret, and the
+     service URL (`https://<name>.onrender.com`) into the `PRODUCTION_URL` variable.
+
+   Render supplies `$PORT`; the image listens on it. The free plan sleeps after
+   inactivity, so the first request after a pause takes about a minute.
+5. **Deploy.** Re-run *Deploy* from the Actions tab. From now on every merge to `main`
+   deploys automatically.
+
+### If the app does not become ready after a change
+
+Render switches traffic only after the new instance passes the `/health` check,
+and `/health` returns 200 only once the champion model is loaded. If the new
+image or model cannot load, the deploy fails, the previous release keeps
+serving, and the *Deploy* workflow fails at "Wait until production runs this
+commit". Fix forward, or redeploy a previous image by its SHA tag from the Render
+dashboard (Manual Deploy) or with the deploy hook and `imgURL`.
+
+## Reproducing a deployment
+
+```bash
+docker pull ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>
+docker run -p 8000:8000 -e DAGSHUB_USER_TOKEN=<token> ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>
+scripts/smoke_test.sh http://localhost:8000 "$(python scripts/champion_version.py)"
+```

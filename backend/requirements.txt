@@ -1,8 +1,16 @@
+# Pinned to the environment the champion model was logged with
+# (see the model's requirements.txt in MLflow). A pickled scikit-learn
+# pipeline only loads reliably with the same scikit-learn version, so
+# change these together with a retrained model, never on their own.
+mlflow==2.22.5
+scikit-learn==1.6.1
+numpy==2.2.6
+pandas==2.2.3
+scipy==1.15.3
+psutil==7.2.2
+
+# Serving
 fastapi
 uvicorn[standard]
-mlflow
-dagshub
-pandas
-numpy
 pydantic
-scikit-learn
+dagshub

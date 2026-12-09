@@ -82,3 +82,21 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 | `No module named 'sklearn'` | `scikit-learn` missing from `backend/requirements.txt`. |
 | Browser shows a CORS error | Add the frontend's origin to `CORS_ORIGINS`. |
 | `COPY backend/requirements.txt` not found | Build was started inside `backend/`. Run it from the repo root with `-f backend/Dockerfile .` |
+
+## Model source settings
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MODEL_SOURCE` | `registry` | `registry` loads the version holding the `champion` alias from MLflow. `local` loads a model folder from disk and is only for CI smoke tests. |
+| `MODEL_PATH` | | Folder of a saved MLflow model (with `MODEL_SOURCE=local`). |
+| `MODEL_VERSION` | `local` | Version string reported by `/model-info` and `/predict` in local mode. |
+
+Never set `MODEL_SOURCE=local` in staging or production: those must serve the
+approved champion from the registry.
+
+### Model dependencies
+
+`backend/requirements.txt` pins `mlflow`, `scikit-learn`, `numpy`, `pandas` and
+`scipy` to the versions the champion was logged with. A pickled scikit-learn
+pipeline only loads reliably with the same scikit-learn version, so retrain with
+these versions, and change the pins only together with a newly trained model.

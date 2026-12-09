@@ -34,3 +34,26 @@ The `dev`, `staging`, and `main` branches are protected. Changes must go through
 - `feature/frontend`
 - `feature/dvc-integration`
 - `feature/github-actions`
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request into `dev`, `staging` or `main`
+(and can be started by hand from the Actions tab):
+
+| Job | What it checks |
+|---|---|
+| Backend tests and lint | `ruff check backend ml`, then `pytest` (API, input validation, champion-alias model loading) |
+| Frontend tests and build | `npm test` (Vitest) and `npm run build` |
+| Docker build and smoke test | Builds `backend/Dockerfile`, creates a small test model inside the image, starts the container with it and runs `scripts/smoke_test.sh` (health, model version, a real prediction, a rejected bad input, the web UI) |
+
+The smoke test needs no DagsHub credentials: the container is started with
+`MODEL_SOURCE=local`. Branch protection on `dev`, `staging` and `main` requires
+all three jobs to pass before a pull request can merge.
+
+Run the same checks locally:
+
+```bash
+ruff check backend ml && pytest                    # backend (Python 3.12 venv)
+cd frontend && npm test && npm run build           # frontend
+scripts/smoke_test.sh http://localhost:8000        # against a running container
+```

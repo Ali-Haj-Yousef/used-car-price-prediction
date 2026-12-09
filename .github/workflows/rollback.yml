@@ -1,0 +1,58 @@
+# Roll production back to a previously approved model version: move the
+# champion alias, redeploy, and verify the restored version with a live
+# prediction. No model is retrained or deleted.
+name: Rollback model
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Registry version of used-car-price-model to restore
+        required: true
+        type: string
+      allow_unapproved:
+        description: Allow a version registered before continuous training existed
+        type: boolean
+        default: false
+      reason:
+        description: Why are you rolling back?
+        type: string
+        default: manual rollback
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Roll back to v${{ inputs.version }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    env:
+      DAGSHUB_USER_TOKEN: ${{ secrets.DAGSHUB_USER_TOKEN }}
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      VERSION: ${{ inputs.version }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install registry client
+        run: pip install "mlflow-skinny==2.22.5" "pandas==2.2.3"
+
+      - name: Move the champion alias
+        run: >
+          python ml/src/rollback.py --version "$VERSION" --reason "$REASON"
+          ${{ inputs.allow_unapproved && '--allow-unapproved' || '' }}
+
+      - name: Redeploy and verify the restored version
+        run: bash scripts/redeploy_and_verify.sh "$VERSION"

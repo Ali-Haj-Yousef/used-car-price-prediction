@@ -1,5 +1,8 @@
 """How the service picks and loads its model at startup."""
 
+# Import the real submodule first: mlflow exposes `mlflow.pyfunc` as a lazy
+# placeholder that is swapped out on first use, which would discard a patch.
+import mlflow.pyfunc  # noqa: F401
 import pytest
 from fastapi.testclient import TestClient
 
@@ -33,8 +36,8 @@ def registry(monkeypatch):
     fake = FakeRegistry()
     monkeypatch.delenv("MODEL_SOURCE", raising=False)
     monkeypatch.setattr(main, "configure_registry_auth", lambda: None)
-    monkeypatch.setattr(main.mlflow, "MlflowClient", lambda: fake, raising=False)
-    monkeypatch.setattr(main.mlflow.pyfunc, "load_model", lambda uri: loaded.append(uri) or f"model@{uri}")
+    monkeypatch.setattr(main.mlflow, "MlflowClient", lambda *args, **kwargs: fake, raising=False)
+    monkeypatch.setattr(main.mlflow.pyfunc, "load_model", lambda uri, *args, **kwargs: loaded.append(uri) or f"model@{uri}")
     return fake, loaded
 
 
@@ -70,7 +73,7 @@ def test_local_source_uses_path_and_reported_version(monkeypatch):
     monkeypatch.setenv("MODEL_SOURCE", "local")
     monkeypatch.setenv("MODEL_PATH", "/models/test")
     monkeypatch.setenv("MODEL_VERSION", "ci-test")
-    monkeypatch.setattr(main.mlflow.pyfunc, "load_model", lambda uri: loaded.append(uri) or "m")
+    monkeypatch.setattr(main.mlflow.pyfunc, "load_model", lambda uri, *args, **kwargs: loaded.append(uri) or "m")
     assert main.load_model_from_source() == ("m", "ci-test")
     assert loaded == ["/models/test"]
 

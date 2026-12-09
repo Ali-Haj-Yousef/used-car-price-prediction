@@ -1,0 +1,13 @@
+# Everything the backend image does not need
+.git
+.dvc
+.venv
+**/__pycache__
+**/*.pyc
+data
+ml
+frontend
+*.md
+!backend/**
+pytest.ini
+.env

@@ -6,6 +6,7 @@ from typing import Any
 import mlflow
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 import dagshub
 
@@ -21,6 +22,13 @@ TRACKING_URI = os.getenv(
     "MLFLOW_TRACKING_URI",
     "https://dagshub.com/Ali-Haj-Yousef/used-car-price-prediction.mlflow",
 )
+
+# Browser origins allowed to call the API (the React dev server by default).
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if origin.strip()
+]
 
 
 # --------------------------------------------------
@@ -137,6 +145,13 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
 model = None
 loaded_model_version = None
 
@@ -147,11 +162,21 @@ def load_champion_model():
 
     global model, loaded_model_version
 
-    dagshub.init(
-        repo_owner="Ali-Haj-Yousef",
-        repo_name="used-car-price-prediction",
-        mlflow=True,
-    )
+    # In a container there is no browser for DagsHub's OAuth flow, so when a
+    # token is provided we talk to the MLflow server directly instead.
+    token = (os.getenv("DAGSHUB_USER_TOKEN") or os.getenv("MLFLOW_TRACKING_PASSWORD") or "").strip()
+    if token and not token.startswith("paste-"):
+        # DagsHub accepts the token as the username (password can be anything)
+        # or a DagsHub username with the token as password.
+        os.environ["MLFLOW_TRACKING_USERNAME"] = os.getenv("DAGSHUB_USERNAME", token)
+        os.environ["MLFLOW_TRACKING_PASSWORD"] = token
+        mlflow.set_tracking_uri(TRACKING_URI)
+    else:
+        dagshub.init(
+            repo_owner="Ali-Haj-Yousef",
+            repo_name="used-car-price-prediction",
+            mlflow=True,
+        )
     try:
         client = mlflow.MlflowClient()
 

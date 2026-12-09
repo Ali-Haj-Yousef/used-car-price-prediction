@@ -32,7 +32,10 @@ class Champion:
     version: str
     dataset_version: str | None
     recorded_mae: float | None
-    comparable: bool  # trained with the fixed split, so its eval score is fair
+    # True when trained with the fixed split. A champion from before the split
+    # may have seen some evaluation cars, which flatters its score; it is still
+    # compared (never replaced unconditionally), so the comparison favours it.
+    comparable: bool
 
 
 @dataclass(frozen=True)
@@ -54,8 +57,8 @@ def should_retrain(
     if not champion.comparable:
         return Decision(
             True,
-            f"champion v{champion.version} predates the fixed evaluation split, so it "
-            "cannot be scored fairly: train a baseline to establish a comparable champion",
+            f"champion v{champion.version} predates the fixed evaluation split: train a "
+            "candidate on the fixed split and compare it with the champion",
         )
     if force:
         return Decision(True, "retraining forced by the operator")

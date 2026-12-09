@@ -8,7 +8,11 @@ from mlflow.exceptions import MlflowException
 from promotion import Champion
 from splits import SPLIT_RULE
 
-MODEL_NAME = "used-car-price-model"
+# Production model by default. CT_MODEL_NAME selects a separate model (for
+# example "used-car-price-model-staging") for controlled demonstrations that
+# must not touch the production champion.
+PRODUCTION_MODEL_NAME = "used-car-price-model"
+MODEL_NAME = os.getenv("CT_MODEL_NAME", "").strip() or PRODUCTION_MODEL_NAME
 ALIAS = "champion"
 EXPERIMENT = "Used_Car_Price_Prediction"
 TRACKING_URI = os.getenv(

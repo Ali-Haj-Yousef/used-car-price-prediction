@@ -127,16 +127,16 @@ def main() -> int:
     client = registry.configure()
     champion = registry.get_champion(client)
     champion_metrics = None
-    if champion and champion.comparable:
+    if champion:
         model = mlflow.pyfunc.load_model(f"models:/{registry.MODEL_NAME}/{champion.version}")
         champion_metrics = score(model.predict, evaluation)
-        print(f"  champion v{champion.version} (trained on {champion.dataset_version}): "
+        print(f"  champion v{champion.version} (trained on {champion.dataset_version or 'unknown'}): "
               f"MAE {champion_metrics['mae']:.1f} on the held-out cars")
-    elif champion:
-        print(f"  champion v{champion.version} was trained before the fixed split; "
-              "its score on these cars would not be fair")
+        if not champion.comparable:
+            print("  note: this champion predates the fixed split and may have seen some of "
+                  "these cars, so its score is optimistic; a candidate must still beat it")
     else:
-        print("  no champion in the registry")
+        print(f"  no champion for {registry.MODEL_NAME} yet")
     champion_mae = champion_metrics["mae"] if champion_metrics else None
     retrain = should_retrain(champion, dataset_version, champion_mae, args.force_retrain)
     print(f"  retraining rule: {'TRAIN' if retrain.act else 'SKIP'} - {retrain.reason}")
@@ -149,7 +149,9 @@ def main() -> int:
         "gates": GATES.as_dict(),
         "primary_metric": PRIMARY_METRIC,
         "higher_is_better": HIGHER_IS_BETTER,
+        "registered_model": registry.MODEL_NAME,
         "champion_before": champion.version if champion else None,
+        "champion_comparable": bool(champion and champion.comparable),
         "champion_metrics": champion_metrics,
         "retrain": retrain.act,
         "retrain_reason": retrain.reason,
@@ -164,7 +166,9 @@ def main() -> int:
             "dataset_version": dataset_version,
             "dvc_md5": md5,
             "split_rule": SPLIT_RULE,
+            "registered_model": registry.MODEL_NAME,
             "champion_version_before": champion.version if champion else "none",
+            "champion_comparable": str(bool(champion and champion.comparable)).lower(),
             "retrain_decision": "train" if retrain.act else "skip",
             "retrain_reason": retrain.reason,
         })
@@ -185,7 +189,7 @@ def main() -> int:
 
         if retrain.act:
             # 3. Train a candidate on the training cars and compare.
-            baseline = champion is None or not champion.comparable
+            baseline = champion is None
             step("3. Train and evaluate a " + ("baseline" if baseline else "tuned") + " candidate")
             if baseline:
                 params = {}
@@ -255,7 +259,7 @@ def main() -> int:
         reason=reason,
     )
     registry.write_summary(
-        f"### Continuous training: {dataset_version}\n\n"
+        f"### Continuous training: {dataset_version} ({registry.MODEL_NAME})\n\n"
         f"| | |\n|---|---|\n"
         f"| Outcome | **{outcome}** |\n| Reason | {reason} |\n"
         f"| Champion before | {champion.version if champion else 'none'} |\n"

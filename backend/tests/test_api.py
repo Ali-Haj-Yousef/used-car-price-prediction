@@ -2,8 +2,8 @@
 import numpy as np
 from fastapi.testclient import TestClient
 
-from app.main import app
 import app.main as main
+from app.main import app
 
 
 class FakeModel:

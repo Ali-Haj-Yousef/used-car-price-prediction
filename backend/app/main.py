@@ -1,17 +1,15 @@
 
 import os
-import re
 from pathlib import Path
 from typing import Any
 
+import dagshub
 import mlflow
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
-import dagshub
-
 
 # --------------------------------------------------
 # Configuration
@@ -158,11 +156,8 @@ model = None
 loaded_model_version = None
 
 
-@app.on_event("startup")
-def load_champion_model():
-    """Load the model currently assigned the champion alias."""
-
-    global model, loaded_model_version
+def configure_registry_auth() -> None:
+    """Point MLflow at the shared DagsHub registry."""
 
     # In a container there is no browser for DagsHub's OAuth flow, so when a
     # token is provided we talk to the MLflow server directly instead.
@@ -179,29 +174,68 @@ def load_champion_model():
             repo_name="used-car-price-prediction",
             mlflow=True,
         )
+
+
+def resolve_champion_version(client) -> str:
+    """Resolve the champion alias to a concrete registry version.
+
+    Only the alias counts: a newer, unapproved candidate version in the
+    registry is never picked up.
+    """
+
+    model_version = client.get_model_version_by_alias(
+        REGISTERED_MODEL_NAME,
+        MODEL_ALIAS,
+    )
+    return str(model_version.version)
+
+
+def load_model_from_source() -> tuple[Any, str]:
+    """Return (model, version) from the configured source.
+
+    MODEL_SOURCE=registry (default): the approved champion from MLflow.
+    MODEL_SOURCE=local: a model saved on disk at MODEL_PATH, reported as
+    MODEL_VERSION. Used by CI to smoke-test the container without
+    registry credentials; never set it in production.
+    """
+
+    source = os.getenv("MODEL_SOURCE", "registry").strip().lower()
+
+    if source == "local":
+        path = os.getenv("MODEL_PATH", "").strip()
+        if not path:
+            raise RuntimeError("MODEL_SOURCE=local requires MODEL_PATH.")
+        return mlflow.pyfunc.load_model(path), os.getenv("MODEL_VERSION", "local")
+
+    if source != "registry":
+        raise RuntimeError(
+            f"Unknown MODEL_SOURCE {source!r}; use 'registry' or 'local'."
+        )
+
+    configure_registry_auth()
+    client = mlflow.MlflowClient()
+    version = resolve_champion_version(client)
+    model_uri = f"models:/{REGISTERED_MODEL_NAME}/{version}"
+    return mlflow.pyfunc.load_model(model_uri), version
+
+
+@app.on_event("startup")
+def load_champion_model():
+    """Load the approved model before the app reports ready."""
+
+    global model, loaded_model_version
+
     try:
-        client = mlflow.MlflowClient()
-
-        model_version = client.get_model_version_by_alias(
-            REGISTERED_MODEL_NAME,
-            MODEL_ALIAS,
-        )
-
-        loaded_model_version = model_version.version
-
-        model = mlflow.pyfunc.load_model(
-            f"models:/{REGISTERED_MODEL_NAME}/{loaded_model_version}"
-        )
-
-        print(
-            f"Loaded {REGISTERED_MODEL_NAME} "
-            f"version {loaded_model_version}"
-        )
-
+        model, loaded_model_version = load_model_from_source()
     except Exception as exc:
         raise RuntimeError(
             f"Could not load the champion model: {exc}"
         ) from exc
+
+    print(
+        f"Loaded {REGISTERED_MODEL_NAME} "
+        f"version {loaded_model_version}"
+    )
 
 
 # --------------------------------------------------

@@ -90,7 +90,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(ct, "DATA_PATH", data)
     monkeypatch.setattr(ct, "dataset_md5", lambda path: "abc123")
     monkeypatch.setattr(ct, "get_git_commit", lambda: "deadbeef")
-    monkeypatch.setattr(ct, "from_pandas", noop)
     monkeypatch.setattr(ct, "infer_signature", noop)
     monkeypatch.setattr(registry, "configure", lambda: fake)
     for name in ["start_run", "set_tags", "register_model"]:

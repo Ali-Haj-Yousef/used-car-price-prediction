@@ -1,0 +1,11 @@
+# Training / continuous-training environment. The model libraries are pinned
+# to the same versions as backend/requirements.txt so that a model trained
+# here loads in the serving image.
+mlflow==2.22.5
+scikit-learn==1.6.1
+numpy==2.2.6
+pandas==2.2.3
+scipy==1.15.3
+dagshub
+dvc[azure]
+pytest

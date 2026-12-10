@@ -113,6 +113,32 @@ Every image is tagged with the full commit SHA, and `/model-info` returns the
 `commit` the running image was built from, so the live service can always be
 traced back to its commit.
 
+### Model workflows (manual)
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ct.yml` | Actions tab, inputs `dataset_version`, `registered_model`, `force_retrain` | Pulls the DVC release from Azure, validates it, scores the champion, retrains if the rule triggers, then promotes the candidate or keeps the champion (see `ml/README_experiments.md`). For the production model it redeploys and verifies with a live prediction; for the staging model it loads the new champion and checks real predictions. |
+| `rollback.yml` | Actions tab, inputs `version`, `registered_model` | Moves the `champion` alias back to an earlier approved version, then redeploys and verifies like CT |
+
+Both share the `deploy-production` lock with `deploy.yml`, so two production
+changes never run at the same time.
+
+### If the app does not become ready after a model change
+
+The app resolves the `champion` alias when it starts. After CT promotes a new
+version (or a rollback moves the alias), the workflow redeploys the **same image**
+on Render so it reloads the model, then waits until `/model-info` reports the new
+version and runs a live prediction.
+
+- If the new model cannot load, `/health` never returns 200, so Render does not
+  switch traffic: **the previous release keeps serving the previous model**.
+- The workflow fails at "Redeploy production and verify" after 15 minutes. CT then
+  runs "Restore the previous champion", which moves the alias back so the registry
+  matches what production is actually serving.
+- To restore manually at any time, run **Rollback model** with the previous version
+  number, or locally: `python ml/src/rollback.py --version <n>` followed by
+  `scripts/redeploy_and_verify.sh <n>`.
+
 ## Production on Render (one-time setup)
 
 1. **Repository secrets and variables** (GitHub > Settings > Secrets and variables > Actions):
@@ -154,3 +180,22 @@ docker pull ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>
 docker run -p 8000:8000 -e DAGSHUB_USER_TOKEN=<token> ghcr.io/ali-haj-yousef/used-car-price-prediction:<commit-sha>
 scripts/smoke_test.sh http://localhost:8000 "$(python scripts/champion_version.py)"
 ```
+
+## The twelve-factor app
+
+How this project applies each factor (<https://12factor.net>).
+
+| # | Factor | How we apply it |
+|---|---|---|
+| I | **Codebase** | One Git repository holds the app, tests, ML code, docs and workflows. The same commit becomes one Docker image, which runs in CI, in the staging check and in production on Render: one codebase, many deploys. |
+| II | **Dependencies** | Declared explicitly: `backend/requirements.txt` (model libraries pinned to the versions the champion was trained with) and `frontend/package-lock.json` (installed with `npm ci`). The Docker image installs them in isolation; nothing relies on system packages. |
+| III | **Config** | Everything that changes between environments is an environment variable: `DAGSHUB_USER_TOKEN`, `MLFLOW_TRACKING_URI`, `CORS_ORIGINS`, `PORT`, `MODEL_SOURCE` / `MODEL_PATH` (CI test model only). Locally they come from the git-ignored `backend/.env`, in GitHub Actions from repository secrets, on Render from its environment settings. No config or secret is baked into the image. |
+| IV | **Backing services** | The MLflow model registry (DagsHub), the DVC storage (Azure Blob) and the image registry (GHCR) are attached resources, reached by URL and credentials from config. Pointing `MLFLOW_TRACKING_URI` to another MLflow server needs no code change. |
+| V | **Build, release, run** | **Build:** the Dockerfile compiles the React app and installs the Python dependencies into an image. **Release:** that image, tagged with the commit SHA, combined with Render's runtime config. **Run:** Render starts the container. Each stage happens in its own workflow step; a running release is never modified, only replaced. The model is resolved from the `champion` alias when the process starts, so a model change is applied by restarting the release, not by rebuilding. |
+| VI | **Processes** | The app is stateless: it keeps only the loaded model in memory (read-only) and stores nothing between requests. Any instance can serve any request. |
+| VII | **Port binding** | The container is self-contained: uvicorn serves both the API and the built web UI on the port given in `$PORT` (default 8000). No external web server is needed. |
+| VIII | **Concurrency** | Scale out by running more identical containers behind Render's load balancer, since processes share nothing. Limited relevance here: the free plan runs a single instance, which is enough for coursework traffic. |
+| IX | **Disposability** | Containers start in seconds plus the model download, and report ready on `/health` only once the model is loaded. Render switches traffic only to a healthy instance. uvicorn runs as the container's main process (`exec`), so it receives the stop signal and shuts down cleanly. |
+| X | **Dev/prod parity** | The same image and the same pinned libraries run locally (`docker compose up`), in CI, in the staging check and in production. The remaining differences are the data behind the config: CI uses a small test model, while staging and production use the real champion. |
+| XI | **Logs** | The app writes logs to stdout/stderr only (uvicorn access logs, model loading messages). Docker and Render collect them; the app never manages log files. |
+| XII | **Admin processes** | One-off tasks run as separate commands from the same codebase and dependencies: `ml/src/train_model.py` (training), `ml/src/check_model.py` (model checks), `ml/src/set_champion.py` (moving the alias), `scripts/champion_version.py` and `scripts/smoke_test.sh`. Limited relevance for the web app itself, which has no database migrations. |

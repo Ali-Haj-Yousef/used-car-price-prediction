@@ -15,6 +15,15 @@ on:
         required: true
         type: choice
         options: [data-v1, data-v2]
+      registered_model:
+        description: >-
+          Registry model to train and promote. The staging model never touches the
+          production champion or the live site; pick the production model only
+          deliberately (a candidate must then beat the current champion).
+        required: true
+        type: choice
+        default: used-car-price-model-staging
+        options: [used-car-price-model-staging, used-car-price-model]
       force_retrain:
         description: Train a candidate even if the retraining rule does not trigger
         type: boolean
@@ -30,13 +39,14 @@ concurrency:
 
 jobs:
   train:
-    name: Train, compare and promote (${{ inputs.dataset_version }})
+    name: Train, compare and promote (${{ inputs.dataset_version }}, ${{ inputs.registered_model }})
     runs-on: ubuntu-latest
     environment:
       name: production
       url: ${{ vars.PRODUCTION_URL }}
     env:
       DATASET_VERSION: ${{ inputs.dataset_version }}
+      CT_MODEL_NAME: ${{ inputs.registered_model }}
       DAGSHUB_USER_TOKEN: ${{ secrets.DAGSHUB_USER_TOKEN }}
       AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
       RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
@@ -63,6 +73,9 @@ jobs:
           echo "Pulled $DATASET_VERSION:"
           cat data/versioned/car_price_prediction.csv.dvc
 
+      - name: 1. Validate the release (data contract)
+        run: python ml/data/validate_dataset.py
+
       - name: 2-4. Validate, evaluate, train, compare and promote
         id: ct
         run: >
@@ -70,9 +83,13 @@ jobs:
           --dataset-version "$DATASET_VERSION"
           ${{ inputs.force_retrain && '--force-retrain' || '' }}
 
-      - name: 5. Redeploy and verify the new champion
-        if: steps.ct.outputs.promoted == 'true'
+      - name: 5. Redeploy production and verify with a live prediction
+        if: steps.ct.outputs.promoted == 'true' && inputs.registered_model == 'used-car-price-model'
         run: bash scripts/redeploy_and_verify.sh "${{ steps.ct.outputs.champion_version }}"
+
+      - name: 5. Verify the new staging champion with real predictions
+        if: steps.ct.outputs.promoted == 'true' && inputs.registered_model != 'used-car-price-model'
+        run: python ml/src/verify_champion.py --expected-version "${{ steps.ct.outputs.champion_version }}"
 
       - name: Champion kept
         if: steps.ct.outputs.promoted == 'false'

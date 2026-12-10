@@ -10,9 +10,10 @@ Expects the selected DVC snapshot at data/versioned/car_price_prediction.csv
    before the registry or production changes.
 2. Score the current champion on the held-out evaluation cars and apply the
    retraining rule (promotion.should_retrain).
-3. If the rule triggers, train a candidate (a baseline for the first release,
-   a tuned model afterwards) on the training cars only, and score it on the
-   same evaluation cars.
+3. If the rule triggers, train a candidate with the team's model exactly as
+   defined in train_model.py (build_model and its hyperparameters, unchanged)
+   on the training rows of the selected version, and score it on the same
+   evaluation rows. CT never changes the model design; only the data changes.
 4. Apply the promotion gates (promotion.should_promote). A passing candidate
    is registered as an approved version and receives the champion alias; a
    failing one is logged with the reason and the champion is kept.
@@ -22,7 +23,6 @@ gates, metrics and the decision. Results are written to GITHUB_OUTPUT.
 """
 
 import argparse
-import itertools
 import json
 import sys
 
@@ -32,11 +32,16 @@ import mlflow.sklearn
 import numpy as np
 import pandas as pd
 import registry
-from data_contract import validate
+from data_contract import dataset_md5, validate
 from mlflow.data.pandas_dataset import from_pandas
 from mlflow.models import infer_signature
 from promotion import GATES, HIGHER_IS_BETTER, PRIMARY_METRIC, should_promote, should_retrain
-from splits import SPLIT_RULE, check_separation, train_eval_split, tuning_split
+from splits import (
+    SPLIT_RULE,
+    add_split_columns,
+    check_separation,
+    train_eval_split,
+)
 from train_model import (
     CATEGORICAL_FEATURES,
     DATA_PATH,
@@ -46,44 +51,19 @@ from train_model import (
     TARGET,
     build_model,
     clean_features,
-    dataset_md5,
     evaluate,
     get_git_commit,
 )
 
 FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 
-# Searched on a validation slice of the training cars only.
-TUNING_GRID = {
-    "learning_rate": [0.05, 0.1],
-    "max_iter": [400, 800],
-    "max_leaf_nodes": [31, 63],
-    "min_samples_leaf": [10, 20],
-    "l2_regularization": [0.0, 1.0],
-}
-
-
 def score(predict, frame: pd.DataFrame) -> dict[str, float]:
     return evaluate(frame[TARGET], np.maximum(0, predict(frame[FEATURES])))
 
 
-def make_model(params: dict):
-    model = build_model()
-    if params:
-        model.regressor.set_params(**{f"regressor__{k}": v for k, v in params.items()})
-    return model
-
-
-def tune(train: pd.DataFrame) -> tuple[dict, float]:
-    fit, validation = tuning_split(train)
-    best_params, best_mae = {}, float("inf")
-    for values in itertools.product(*TUNING_GRID.values()):
-        params = dict(zip(TUNING_GRID, values))
-        model = make_model(params).fit(fit[FEATURES], fit[TARGET])
-        mae = score(model.predict, validation)["mae"]
-        if mae < best_mae:
-            best_params, best_mae = params, mae
-    return best_params, best_mae
+def make_model():
+    """The team's model, exactly as defined in train_model.build_model."""
+    return build_model()
 
 
 def step(title: str) -> None:
@@ -96,7 +76,7 @@ def main() -> int:
     parser.add_argument("--force-retrain", action="store_true")
     args = parser.parse_args()
     dataset_version = args.dataset_version
-    md5 = dataset_md5()
+    md5 = dataset_md5(DATA_PATH)
     commit = get_git_commit()
 
     # 1. Fetch (done by the workflow) and validate the release.
@@ -106,6 +86,8 @@ def main() -> int:
         registry.write_outputs(outcome="invalid", promoted="false")
         return 1
     raw = pd.read_csv(DATA_PATH)
+    # The split hashes the raw CSV text, so it is identical in every version.
+    raw = add_split_columns(raw, pd.read_csv(DATA_PATH, dtype=str, keep_default_na=False))
     errors = validate(raw)
     df = clean_features(raw)
     train, evaluation = train_eval_split(df)
@@ -120,7 +102,7 @@ def main() -> int:
         registry.write_outputs(outcome="invalid", promoted="false", reason="; ".join(errors))
         return 1
     print(f"  {len(raw)} rows valid; {len(train)} training / {len(evaluation)} held-out "
-          f"evaluation cars ({SPLIT_RULE}), no overlap")
+          f"evaluation rows ({SPLIT_RULE}), no overlap")
 
     # 2. Evaluate the champion and decide whether to train.
     step("2. Evaluate the current champion")
@@ -189,17 +171,9 @@ def main() -> int:
 
         if retrain.act:
             # 3. Train a candidate on the training cars and compare.
-            baseline = champion is None
-            step("3. Train and evaluate a " + ("baseline" if baseline else "tuned") + " candidate")
-            if baseline:
-                params = {}
-            else:
-                params, validation_mae = tune(train)
-                mlflow.log_metric("tuning_validation_mae", validation_mae)
-                print(f"  best settings on the validation slice: {params} (MAE {validation_mae:.1f})")
-            mlflow.log_params({"candidate_type": "baseline" if baseline else "tuned",
-                               **MODEL_PARAMS, **params})
-            model = make_model(params).fit(train[FEATURES], train[TARGET])
+            step("3. Train a candidate with the team's model (train_model.build_model)")
+            mlflow.log_params({"candidate_recipe": "train_model.build_model", **MODEL_PARAMS})
+            model = make_model().fit(train[FEATURES], train[TARGET])
             candidate_metrics = score(model.predict, evaluation)
             mlflow.log_metrics({f"eval_{k}": v for k, v in candidate_metrics.items()})
             summary["candidate_metrics"] = candidate_metrics

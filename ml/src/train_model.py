@@ -197,18 +197,6 @@ def evaluate(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, float]:
     }
 
 
-def dataset_md5() -> str:
-    """DVC md5 of the dataset snapshot currently checked out, or 'unknown'."""
-    dvc_file = DATA_PATH.with_name(DATA_PATH.name + ".dvc")
-    if not dvc_file.exists():
-        return "unknown"
-    for line in dvc_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip().lstrip("- ")
-        if line.startswith("md5:"):
-            return line.split(":", 1)[1].strip()
-    return "unknown"
-
-
 def get_git_commit() -> str:
     """Return the current Git commit hash, or 'unknown'."""
     result = subprocess.run(
@@ -272,7 +260,6 @@ def main() -> None:
             {
                 "git_commit": get_git_commit(),
                 "dataset_version": dataset_version,
-                "dvc_md5": dataset_md5(),
                 "model_type": "baseline",
             }
         )

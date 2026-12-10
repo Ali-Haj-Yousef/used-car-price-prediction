@@ -88,11 +88,10 @@ def env(tmp_path, monkeypatch):
     synthetic_release().to_csv(data, index=False)
     noop = lambda *a, **k: None  # noqa: E731
     monkeypatch.setattr(ct, "DATA_PATH", data)
-    monkeypatch.setattr(ct, "dataset_md5", lambda: "abc123")
+    monkeypatch.setattr(ct, "dataset_md5", lambda path: "abc123")
     monkeypatch.setattr(ct, "get_git_commit", lambda: "deadbeef")
     monkeypatch.setattr(ct, "from_pandas", noop)
     monkeypatch.setattr(ct, "infer_signature", noop)
-    monkeypatch.setattr(ct, "TUNING_GRID", {"learning_rate": [0.05, 0.1], "max_iter": [100]})
     monkeypatch.setattr(registry, "configure", lambda: fake)
     for name in ["start_run", "set_tags", "register_model"]:
         monkeypatch.setattr(ct.mlflow, name, getattr(fake, name), raising=False)
@@ -160,3 +159,12 @@ def test_invalid_release_stops_before_the_registry(env):
     code, out = run("--dataset-version", "data-v3")
     assert code == 1 and out["outcome"] == "invalid"
     assert fake.runs == [] and fake.alias is None
+
+
+def test_candidates_use_the_team_model_unchanged(env):
+    fake, _, run = env
+    run("--dataset-version", "data-v1")
+    candidate = fake.models["v1"]
+    expected = ct.build_model()
+    assert candidate.regressor.get_params()["regressor"].get_params() == \
+        expected.regressor.get_params()["regressor"].get_params()

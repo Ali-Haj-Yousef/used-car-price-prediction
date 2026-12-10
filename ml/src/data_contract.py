@@ -5,6 +5,7 @@ anything in the model registry or production changes.
 """
 
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 
@@ -71,3 +72,15 @@ def validate(df: pd.DataFrame) -> list[str]:
         errors.append("the same ID appears with different values")
 
     return errors
+
+
+def dataset_md5(data_path: Path) -> str:
+    """DVC md5 of the snapshot checked out next to ``data_path``, or 'unknown'."""
+    dvc_file = data_path.with_name(data_path.name + ".dvc")
+    if not dvc_file.exists():
+        return "unknown"
+    for line in dvc_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip().lstrip("- ")
+        if line.startswith("md5:"):
+            return line.split(":", 1)[1].strip()
+    return "unknown"

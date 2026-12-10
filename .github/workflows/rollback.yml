@@ -10,6 +10,12 @@ on:
         description: Registry version of used-car-price-model to restore
         required: true
         type: string
+      registered_model:
+        description: Registry model whose champion alias moves back
+        required: true
+        type: choice
+        default: used-car-price-model-staging
+        options: [used-car-price-model-staging, used-car-price-model]
       allow_unapproved:
         description: Allow a version registered before continuous training existed
         type: boolean
@@ -28,7 +34,7 @@ concurrency:
 
 jobs:
   rollback:
-    name: Roll back to v${{ inputs.version }}
+    name: Roll back ${{ inputs.registered_model }} to v${{ inputs.version }}
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -38,6 +44,7 @@ jobs:
       RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
       PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
       VERSION: ${{ inputs.version }}
+      CT_MODEL_NAME: ${{ inputs.registered_model }}
       REASON: ${{ inputs.reason }}
     steps:
       - uses: actions/checkout@v4
@@ -46,13 +53,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install registry client
-        run: pip install "mlflow-skinny==2.22.5" "pandas==2.2.3"
+      - name: Install registry client and model libraries
+        run: pip install -r ml/requirements.txt
 
       - name: Move the champion alias
         run: >
           python ml/src/rollback.py --version "$VERSION" --reason "$REASON"
           ${{ inputs.allow_unapproved && '--allow-unapproved' || '' }}
 
-      - name: Redeploy and verify the restored version
+      - name: Redeploy production and verify with a live prediction
+        if: inputs.registered_model == 'used-car-price-model'
         run: bash scripts/redeploy_and_verify.sh "$VERSION"
+
+      - name: Verify the restored staging champion with real predictions
+        if: inputs.registered_model != 'used-car-price-model'
+        run: python ml/src/verify_champion.py --expected-version "$VERSION"

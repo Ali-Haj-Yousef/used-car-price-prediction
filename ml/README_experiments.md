@@ -79,16 +79,42 @@ held-out v2 rows. The official numbers are the ones logged by the CT runs below.
 
 ## Demonstrations
 
-Run from the GitHub Actions tab. Demonstrations use the separate model
-`used-car-price-model-staging`, as the assignment allows, so the production
-champion and the live site are untouched. A final run against
-`used-car-price-model` shows the same rules on production.
+Run on 2026-12-10 from the GitHub Actions tab, on the separate model
+`used-car-price-model-staging`, as the assignment allows. The production
+champion (`used-car-price-model` version 2) and the live site were not changed.
+Every candidate is the team's model from `train_model.build_model()`, unchanged.
 
-| # | Workflow and inputs | Expected outcome | Result | Champion before -> after | Candidate / champion MAE | Run link |
+| # | PDF requirement | Workflow and inputs | Outcome | Staging champion | Held-out MAE: candidate / champion | Run |
 |---|---|---|---|---|---|---|
-| 1 | Continuous training: `data-v1`, staging | Initial release: baseline trained and promoted | | | | |
-| 2 | Continuous training: `data-v2`, staging | New version triggers retraining; candidate promoted | | | | |
-| 3 | Continuous training: `data-v2`, staging | Champion retained (no new data; reason logged) | | | | |
-| 4 | Continuous training: `data-v2`, staging, force retrain | Same recipe on the same data gives no improvement: rejected by the 1% gate; champion retained | | | | |
-| 5 | Rollback model: version from run 1, staging | Alias moved back and verified with predictions | | | | |
-| 6 | Continuous training: `data-v2`, production (optional) | Candidate compared with production v2; promoted only if it beats it | | | | |
+| 1 | Initial release | Continuous training #3: `data-v1` | **promoted**: "candidate MAE 6680 passes the floor; no comparable champion" | none -> **v1** | 6,680.2 (v1 held-out rows) / none | [run #3](https://github.com/Ali-Haj-Yousef/used-car-price-prediction/actions/runs/48635346719) |
+| 2 | v2 run that retrains, and a promotion | Continuous training #4: `data-v2` | **promoted**: "candidate MAE 6460 beats champion 6616 by 2.35%" | v1 -> **v2** | 6,460.3 / 6,615.6 | [run #4](https://github.com/Ali-Haj-Yousef/used-car-price-prediction/actions/runs/48640284249) |
+| 3 | Champion retained (retraining rule) | Continuous training #5: `data-v2` | **retained**: "champion v2 already trained on data-v2 and still within its gates (MAE 6460): no retraining" | v2 -> v2 | not trained / 6,460.3 | [run #5](https://github.com/Ali-Haj-Yousef/used-car-price-prediction/actions/runs/48641380199) |
+| 4 | Champion retained (promotion gate) | Continuous training #6: `data-v2`, force retrain | **rejected**: "candidate MAE 6460 vs champion 6460 (+0.00%) is below the required 1% improvement" | v2 -> v2 | 6,460.3 / 6,460.3 | [run #6](https://github.com/Ali-Haj-Yousef/used-car-price-prediction/actions/runs/48643150061) |
+| 5 | Rollback | Rollback model #1: version `1` | **rolled back** and verified with predictions (12,134 USD and 13,483 USD) | v2 -> **v1** | - | [rollback #1](https://github.com/Ali-Haj-Yousef/used-car-price-prediction/actions/runs/48644750743) |
+
+Each promoted or restored version was verified by loading it from the registry and
+predicting two sample cars: v2 returned 13,446 USD and 16,336 USD, v1 returned
+12,134 USD and 13,483 USD (the same values after promotion in run #3 and after the
+rollback, confirming the restored model is the original v1). Run #3 scored v1 on
+the 3,717 held-out rows of data-v1; runs #4-#6 score on the 3,670 held-out rows of
+data-v2, which is why v1 shows 6,680.2 there and 6,615.6 in run #4. Each CT run is
+logged in MLflow with its decision: run #3 as `296b08d119c74be69bfe74613b1369de`,
+run #4 as `f7aac47608b24614a5fe17b17dd08d79`, #5 as `1afb62c336d24136aa4abc3c7c8bd29e`,
+#6 as `5fb0c4065f374f598edf9419b9b03838`.
+
+**What the runs show.** The retraining rule trains only when something changed
+(run 2: a new dataset version) and otherwise keeps the champion (run 3). The
+promotion gate only accepts a real improvement: the same model on cleaner v2 data
+improved MAE by 2.35% and was promoted (run 2), while retraining on unchanged data
+gave 0% and was rejected (run 4). Rollback moves the alias back to an earlier
+approved version and verifies it (run 5).
+
+**Notes.**
+- Run #3 was started from the branch `fix/ct-dataset-source`, which fixed how the
+  dataset is logged to MLflow, before that fix was merged into `main`. Runs #4-#6
+  and the rollback ran from `main`.
+- The two earlier failed runs (#1, #2) stopped before any registry change: the first
+  because the DagsHub token had read-only access (fixed by granting write access),
+  the second because of the dataset-logging issue above.
+- After the rollback demonstration the staging champion is v1. Production still
+  serves `used-car-price-model` version 2, reported by `/model-info`.

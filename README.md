@@ -65,5 +65,14 @@ scripts/smoke_test.sh http://localhost:8000        # against a running container
 | PR into `dev` / `staging` / `main` | `ci.yml` | Required checks; a failing PR cannot merge |
 | merge into `staging` | `staging.yml` | Release candidate validated in a container against the champion model |
 | merge into `main` | `deploy.yml` | Image `ghcr.io/ali-haj-yousef/used-car-price-prediction:<sha>` deployed to Render and smoke-tested live |
+| manual (Actions tab), input `dataset_version` | `ct.yml` | Continuous training: fetch and validate the DVC release, score the champion, retrain if the rule triggers, promote or keep the champion, verify |
+| manual (Actions tab), input `version` | `rollback.yml` | Move the `champion` alias back to an earlier approved version and verify it |
+
+Both manual workflows have a `registered_model` input. The default,
+`used-car-price-model-staging`, is used for demonstrations and never changes the
+production model or the live site. Choosing `used-car-price-model` acts on
+production: a candidate must beat the current champion, and production is
+redeployed and checked with a live prediction. See
+[ml/README_experiments.md](ml/README_experiments.md) for the rules.
 
 Setup and recovery steps are in [DEPLOYMENT.md](DEPLOYMENT.md).

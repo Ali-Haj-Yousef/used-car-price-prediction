@@ -164,7 +164,9 @@ def main() -> int:
         if champion_metrics:
             mlflow.log_metrics({f"champion_eval_{k}": v for k, v in champion_metrics.items()})
         mlflow.log_input(
-            from_pandas(df, source=f"dvc:{md5}", name=f"car_price_prediction@{dataset_version}",
+            # Same source format as train_model.py (a file path MLflow can
+            # resolve); the DVC md5 is logged as the dvc_md5 tag and param.
+            from_pandas(df, source=str(DATA_PATH), name=f"car_price_prediction@{dataset_version}",
                         targets=TARGET),
             context="training",
         )

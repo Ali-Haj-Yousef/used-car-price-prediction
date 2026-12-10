@@ -113,6 +113,32 @@ Every image is tagged with the full commit SHA, and `/model-info` returns the
 `commit` the running image was built from, so the live service can always be
 traced back to its commit.
 
+### Model workflows (manual)
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ct.yml` | Actions tab, inputs `dataset_version`, `registered_model`, `force_retrain` | Pulls the DVC release from Azure, validates it, scores the champion, retrains if the rule triggers, then promotes the candidate or keeps the champion (see `ml/README_experiments.md`). For the production model it redeploys and verifies with a live prediction; for the staging model it loads the new champion and checks real predictions. |
+| `rollback.yml` | Actions tab, inputs `version`, `registered_model` | Moves the `champion` alias back to an earlier approved version, then redeploys and verifies like CT |
+
+Both share the `deploy-production` lock with `deploy.yml`, so two production
+changes never run at the same time.
+
+### If the app does not become ready after a model change
+
+The app resolves the `champion` alias when it starts. After CT promotes a new
+version (or a rollback moves the alias), the workflow redeploys the **same image**
+on Render so it reloads the model, then waits until `/model-info` reports the new
+version and runs a live prediction.
+
+- If the new model cannot load, `/health` never returns 200, so Render does not
+  switch traffic: **the previous release keeps serving the previous model**.
+- The workflow fails at "Redeploy production and verify" after 15 minutes. CT then
+  runs "Restore the previous champion", which moves the alias back so the registry
+  matches what production is actually serving.
+- To restore manually at any time, run **Rollback model** with the previous version
+  number, or locally: `python ml/src/rollback.py --version <n>` followed by
+  `scripts/redeploy_and_verify.sh <n>`.
+
 ## Production on Render (one-time setup)
 
 1. **Repository secrets and variables** (GitHub > Settings > Secrets and variables > Actions):

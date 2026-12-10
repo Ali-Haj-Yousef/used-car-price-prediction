@@ -92,19 +92,34 @@ kept in v2 but handled by the split design below.
 
 ## 5. Split design
 
-**TODO: agree with the model developer.** Proposal:
+Implemented in `ml/src/splits.py` and used by the continuous-training workflow.
 
-- Hold out 20% of rows as the evaluation set, chosen by hashing every column
-  except `ID`. Rows whose content hash modulo 100 is below 20 go to evaluation.
-- Because the hash ignores `ID`, repeated listings always land on the same side
-  of the split, so none of them can leak from training into evaluation.
-- The split does not depend on a random seed or on row order, and v2 is a
-  subset of v1, so every v2 evaluation row is also a v1 evaluation row. The
-  champion and the candidate are always scored on the same held-out rows.
-- Hyperparameter tuning uses a validation split taken from the training rows
-  only. The evaluation rows are never used for fitting or tuning.
-- The data has no listing date, so the split does not need to preserve
-  chronology.
+- **Held-out evaluation set:** a row goes to evaluation when the MD5 of its
+  content, meaning every column **except `ID`** taken as the raw CSV text, is
+  below 20 modulo 100. That is about 20% of rows.
+- **Repeated listings stay together.** The hash ignores `ID`, so the same car
+  posted twice (3,199 such rows in v2) always lands on the same side and cannot
+  leak from training into evaluation.
+- **Same rows for every model.** The rule uses no random seed and ignores row
+  order. Because v2 is a subset of v1, every v2 evaluation row is also a v1
+  evaluation row: a model trained on v1 has never seen a v2 evaluation row
+  (checked: 0 overlapping rows). The champion and every candidate are scored on
+  the same held-out rows.
+- **Evaluation rows are never used for fitting.** Candidates are trained on the
+  training rows only.
+- **Separation check:** each CT run stops before training if any row content
+  appears on both sides.
+- **Preprocessing** (`clean_features`) is a row-by-row conversion applied the same
+  way to training and evaluation; category encoding is learned inside the model
+  pipeline on training rows only; there is no augmentation.
+- The data has no listing date, so the split does not need to preserve chronology.
+
+| Version | Training rows | Evaluation rows |
+|---|---|---|
+| v1 | 15,520 | 3,717 |
+| v2 | 15,230 | 3,670 |
+
+(Counts after cleaning, i.e. rows with a positive price.)
 
 ## 6. Validation
 

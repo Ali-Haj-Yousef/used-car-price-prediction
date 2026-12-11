@@ -1,4 +1,4 @@
-#  Production deployment: runs when changes are merged into main.
+#   Production deployment: runs when changes are merged into main.
 #   1. Build the image, tagged with the commit SHA, and push it to GHCR.
 #   2. Verify that exact image locally against the real champion model.
 #   3. Tell Render to deploy that tag, wait until the live service runs this
